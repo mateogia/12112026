@@ -9,3 +9,10 @@ data class Robot(
     val status: String,
     val updatedAt: Long
 )
+
+/**
+ * Última flota válida guardada en el dispositivo.
+ * [vaciaConfirmada] es true solo si el servidor respondió con éxito una lista vacía;
+ * una tabla vacía porque nunca hubo una consulta exitosa NO es una flota vacía.
+ */
+data class Flota(val robots: List<Robot>, val vaciaConfirmada: Boolean)

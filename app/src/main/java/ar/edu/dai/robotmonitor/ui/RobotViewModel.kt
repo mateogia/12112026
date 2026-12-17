@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import ar.edu.dai.robotmonitor.data.OperatorRepository
+import ar.edu.dai.robotmonitor.data.ResultadoConsulta
 import ar.edu.dai.robotmonitor.data.RobotRepository
-import ar.edu.dai.robotmonitor.domain.Robot
+import ar.edu.dai.robotmonitor.domain.Flota
+import ar.edu.dai.robotmonitor.local.RobotDatabase
 import ar.edu.dai.robotmonitor.mock.MockSettings
 import ar.edu.dai.robotmonitor.remote.ApiClient
 import kotlinx.coroutines.CancellationException
@@ -24,9 +26,8 @@ class RobotViewModel(
     private val operatorRepository: OperatorRepository
 ) : ViewModel() {
 
-    private data class Consulta(val cargando: Boolean = false, val mensaje: String = "Sin información")
+    private data class Consulta(val cargando: Boolean = false, val error: String? = null)
 
-    private val robots = MutableStateFlow(emptyList<Robot>())
     private val consulta = MutableStateFlow(Consulta())
     private val resultado = MutableStateFlow("Sin solicitudes")
 
@@ -37,15 +38,15 @@ class RobotViewModel(
     val operador: StateFlow<OperadorUiState> = _operador.asStateFlow()
 
     val uiState: StateFlow<RobotsUiState> = combine(
-        robots, consulta, busqueda, resultado
-    ) { robots, consulta, busqueda, resultado ->
+        robotRepository.observarFlota(), consulta, busqueda, resultado
+    ) { flota, consulta, busqueda, resultado ->
         RobotsUiState(
-            robots = robots.filter {
+            flota = estadoFlota(flota, consulta),
+            robots = flota.robots.filter {
                 it.name.contains(busqueda, ignoreCase = true) ||
                     it.id.contains(busqueda, ignoreCase = true)
             },
             actualizando = consulta.cargando,
-            mensaje = consulta.mensaje,
             resultado = resultado
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RobotsUiState())
@@ -55,17 +56,13 @@ class RobotViewModel(
 
     fun actualizar() {
         if (consulta.value.cargando) return
-        consulta.value = consulta.value.copy(cargando = true)
+        consulta.value = Consulta(cargando = true)
         viewModelScope.launch {
-            try {
-                robots.value = robotRepository.obtenerFlota()
-                consulta.value = Consulta(mensaje = "Consulta finalizada")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                robots.value = emptyList()
-                consulta.value = Consulta(mensaje = "Sin robots")
+            val error = when (val respuesta = robotRepository.actualizar()) {
+                is ResultadoConsulta.Exito -> null
+                is ResultadoConsulta.Error -> respuesta.mensaje
             }
+            consulta.value = Consulta(cargando = false, error = error)
         }
     }
 
@@ -92,13 +89,20 @@ class RobotViewModel(
         }
     }
 
+    private fun estadoFlota(flota: Flota, consulta: Consulta): EstadoFlota = when {
+        flota.robots.isNotEmpty() -> EstadoFlota.ConDatos(consulta.error)
+        flota.vaciaConfirmada -> EstadoFlota.VaciaConfirmada(consulta.error)
+        consulta.error != null -> EstadoFlota.ErrorSinDatos(consulta.error)
+        else -> EstadoFlota.CargaInicial
+    }
+
     companion object {
         val Factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val client = ApiClient(MockSettings(app))
                 RobotViewModel(
-                    RobotRepository(client.api),
+                    RobotRepository(client.api, RobotDatabase.get(app).robotDao()),
                     OperatorRepository(client)
                 )
             }

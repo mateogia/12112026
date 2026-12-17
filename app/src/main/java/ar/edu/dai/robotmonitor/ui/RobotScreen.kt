@@ -48,7 +48,7 @@ fun RobotScreen(viewModel: RobotViewModel) {
                 Button(onClick = viewModel::actualizar, enabled = !state.actualizando,
                     modifier = Modifier.fillMaxWidth()) { Text("Actualizar") }
                 if (state.actualizando) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(state.mensaje, style = MaterialTheme.typography.bodyMedium)
+                EstadoFlotaTexto(state.flota)
                 Text("Resultado: ${state.resultado}", style = MaterialTheme.typography.bodyMedium)
             }
             item { Text("Robots: ${state.robots.size}", style = MaterialTheme.typography.titleMedium) }
@@ -57,6 +57,22 @@ fun RobotScreen(viewModel: RobotViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun EstadoFlotaTexto(flota: EstadoFlota) {
+    val (texto, esError) = when (flota) {
+        EstadoFlota.CargaInicial -> "Cargando la flota por primera vez..." to false
+        is EstadoFlota.ErrorSinDatos -> "${flota.mensaje}. Todavía no hay datos guardados." to true
+        is EstadoFlota.VaciaConfirmada ->
+            if (flota.error == null) "El servidor confirmó que la flota está vacía." to false
+            else "${flota.error}. La última flota confirmada estaba vacía." to true
+        is EstadoFlota.ConDatos ->
+            if (flota.error == null) "Mostrando la última flota recibida." to false
+            else "${flota.error}. Se muestran los últimos datos guardados." to true
+    }
+    Text(texto, style = MaterialTheme.typography.bodyMedium,
+        color = if (esError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
