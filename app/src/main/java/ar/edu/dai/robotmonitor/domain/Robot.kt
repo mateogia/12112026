@@ -8,7 +8,12 @@ data class Robot(
     val battery: Int,
     val status: String,
     val updatedAt: Long
-)
+) {
+    /** Condición crítica: estado ERROR o batería estrictamente menor al 20 %. */
+    val esCritico: Boolean get() = status == "ERROR" || battery < BATERIA_MINIMA
+}
+
+const val BATERIA_MINIMA = 20
 
 /**
  * Última flota válida guardada en el dispositivo.

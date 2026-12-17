@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class RobotViewModel(
@@ -31,20 +32,22 @@ class RobotViewModel(
     private val consulta = MutableStateFlow(Consulta())
     private val resultado = MutableStateFlow("Sin solicitudes")
 
-    private val _busqueda = MutableStateFlow("")
-    val busqueda: StateFlow<String> = _busqueda.asStateFlow()
+    // Vive en el ViewModel: por eso se conserva al rotar.
+    private val _filtro = MutableStateFlow(Filtro())
+    val filtro: StateFlow<Filtro> = _filtro.asStateFlow()
 
     private val _operador = MutableStateFlow(OperadorUiState())
     val operador: StateFlow<OperadorUiState> = _operador.asStateFlow()
 
     val uiState: StateFlow<RobotsUiState> = combine(
-        robotRepository.observarFlota(), consulta, busqueda, resultado
-    ) { flota, consulta, busqueda, resultado ->
+        robotRepository.observarFlota(), consulta, filtro, resultado
+    ) { flota, consulta, filtro, resultado ->
         RobotsUiState(
             flota = estadoFlota(flota, consulta),
             robots = flota.robots.filter {
-                it.name.contains(busqueda, ignoreCase = true) ||
-                    it.id.contains(busqueda, ignoreCase = true)
+                (!filtro.soloCriticos || it.esCritico) &&
+                    (it.name.contains(filtro.busqueda, ignoreCase = true) ||
+                        it.id.contains(filtro.busqueda, ignoreCase = true))
             },
             actualizando = consulta.cargando,
             resultado = resultado
@@ -66,7 +69,9 @@ class RobotViewModel(
         }
     }
 
-    fun buscar(texto: String) { _busqueda.value = texto }
+    fun buscar(texto: String) { _filtro.update { it.copy(busqueda = texto) } }
+
+    fun mostrarSoloCriticos(activo: Boolean) { _filtro.update { it.copy(soloCriticos = activo) } }
 
     fun consultarOperador() {
         if (_operador.value.cargando) return

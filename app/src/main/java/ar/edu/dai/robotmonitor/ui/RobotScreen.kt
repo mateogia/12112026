@@ -15,7 +15,7 @@ import ar.edu.dai.robotmonitor.domain.Robot
 @Composable
 fun RobotScreen(viewModel: RobotViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val busqueda by viewModel.busqueda.collectAsStateWithLifecycle()
+    val filtro by viewModel.filtro.collectAsStateWithLifecycle()
     val operador by viewModel.operador.collectAsStateWithLifecycle()
 
     Scaffold { innerPadding ->
@@ -40,9 +40,17 @@ fun RobotScreen(viewModel: RobotViewModel) {
                 }
             }
             item {
-                OutlinedTextField(value = busqueda, onValueChange = viewModel::buscar,
+                OutlinedTextField(value = filtro.busqueda, onValueChange = viewModel::buscar,
                     label = { Text("Buscar por nombre o ID") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !filtro.soloCriticos,
+                        onClick = { viewModel.mostrarSoloCriticos(false) },
+                        label = { Text("Todos") })
+                    FilterChip(selected = filtro.soloCriticos,
+                        onClick = { viewModel.mostrarSoloCriticos(true) },
+                        label = { Text("Críticos") })
+                }
             }
             item {
                 Button(onClick = viewModel::actualizar, enabled = !state.actualizando,

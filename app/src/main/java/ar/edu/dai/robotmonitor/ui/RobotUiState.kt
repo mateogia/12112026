@@ -11,6 +11,8 @@ sealed interface EstadoFlota {
     data class ConDatos(val error: String?) : EstadoFlota
 }
 
+data class Filtro(val busqueda: String = "", val soloCriticos: Boolean = false)
+
 data class RobotsUiState(
     val flota: EstadoFlota = EstadoFlota.CargaInicial,
     val robots: List<Robot> = emptyList(),
