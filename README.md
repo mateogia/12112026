@@ -1,3 +1,5 @@
+# Importante: Evidencias y defensa al final del archivo
+
 # Robot Operations Monitor — Base del examen final DAI
 
 Proyecto adaptado de **Jornadas** (`android.zip`) con el mismo Gradle Wrapper, AGP, Kotlin, compilador Compose, SDK y conjunto de dependencias. Se reemplazó el caso de jornadas por supervisión de robots y se cambió el identificador de aplicación para no sobrescribir Jornadas en el dispositivo. Se configuró Release con minificación para mantener la concordancia con la defensa escrita.
@@ -52,3 +54,48 @@ El archivo por defecto es `app/src/main/assets/mock_config.json`. Para cambiarlo
 
 `fetchMode`: NORMAL, LOW_BATTERY, RECOVERED, THRESHOLD, WORKING, EMPTY, HTTP_ERROR, TIMEOUT, STALE o CUSTOM. `operationMode`: ACCEPTED, REJECTED, TIMEOUT. `operatorSource`: PUBLIC o MOCK. Los valores son sensibles a mayúsculas. En CUSTOM, `robots` es una lista de objetos con `id`, `name`, `sector`, `battery`, `status`, `ageSeconds`; ver `escenarios/custom.json`. `ageSeconds` es relativo al momento de la consulta, no un timestamp absoluto. Los datos inválidos producen un error, nunca se reemplazan silenciosamente por el escenario normal. Los presets conservan las flotas de los exámenes.
 
+## Evidencias
+
+**1. Error 503 con datos guardados** (`http_error.json`)
+Se cerró y se reabrió la app con el servidor fallando. La flota se recupera de Room y se informa el error.
+[<img width="1080" height="2400" alt="Screenshot_20261217_193119" src="https://github.com/user-attachments/assets/e9ec2f5e-918b-4c62-93c4-858a0ddc7bf4" />
+]
+
+**2. Flota vacía confirmada** (`empty.json`)
+La consulta fue exitosa y devolvió una lista vacía, por lo que reemplaza a la flota anterior.
+[<img width="1080" height="2400" alt="Screenshot_20261217_193257" src="https://github.com/user-attachments/assets/2d371d08-4122-4c66-beb0-a7ab4fe6c811" />
+]
+
+**3. Solicitud sin respuesta** (`operation_timeout.json`)
+El resultado se muestra como desconocido, no como rechazado, y no se reenvía automáticamente.
+[<img width="1080" height="2400" alt="Screenshot_20261217_193452" src="https://github.com/user-attachments/assets/7357c4b2-cfb1-4fee-90bd-b0fbb2ca999f" />
+]
+
+**4. Solicitud rechazada** (`operation_rejected.json`)
+El gateway respondió explícitamente que no acepta la solicitud.
+[<img width="1080" height="2400" alt="Screenshot_20261217_193612" src="https://github.com/user-attachments/assets/179e27e4-05d9-4bed-9cf2-3da7df9e51c5" />
+]
+
+## Defensa
+
+### 1. Arquitectura
+- **Antes:** `RobotScreen` llamaba a Retrofit directamente y guardaba todo en `remember`. Al rotar se perdían la búsqueda y el resultado, y se repetía el GET, porque Android destruye y recrea la Activity.
+- **Ahora:** la pantalla muestra un `StateFlow` y avisa acciones; el ViewModel mantiene el estado y los Repository acceden a los datos.
+- **Mejora:** el ViewModel sobrevive a la rotación, así que no se pierde el estado ni se repite la consulta.
+
+### 2. Persistencia y fallos
+- **Antes:** ante un error, el `catch` vaciaba la lista y mostraba "Sin robots". Una falla de red parecía una flota vacía. Room existía, pero no se usaba.
+- **Ahora:** el Repository observa Room y el ViewModel le pasa el estado a la pantalla. Un GET exitoso reemplaza toda la flota en una `@Transaction`; un error no modifica lo guardado.
+- **Mejora:** el supervisor conserva la última información válida, incluso al reabrir sin servidor, y sabe que la consulta falló. La tabla `sincronizacion` distingue una flota vacía confirmada de no haber recibido datos nunca.
+
+### 3. Filtro de críticos
+- **Antes:** solo se podía buscar por nombre o ID; había que revisar robot por robot para encontrar los críticos.
+- **Ahora:** el ViewModel combina la flota de Room con el filtro elegido (ERROR **o** batería menor al 20%).
+- **Mejora:** la lista se actualiza si cambia el filtro o la flota, y la selección se conserva al rotar.
+
+### 4. Solicitudes
+- **Antes:** el botón estaba siempre habilitado y permitía duplicados. Una solicitud aceptada decía "Operación completada" y un timeout decía "Solicitud rechazada": la app afirmaba cosas que no podía saber.
+- **Ahora:** `motivoBloqueo()` aplica las reglas en el botón y otra vez en el Repository, antes de enviar. El ViewModel frena los duplicados.
+- **Mejora:** la app solo afirma lo que sabe: en curso, aceptada (sin asegurar que se ejecutó), rechazada o desconocida.
+
+**Limitación:** las solicitudes están solo en memoria. Si muere el proceso se pierden y no se reenvían; la consigna no exige persistirlas.
