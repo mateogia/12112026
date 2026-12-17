@@ -39,6 +39,9 @@ interface RobotDao {
     @Query("SELECT * FROM robots ORDER BY id")
     fun observarTodos(): Flow<List<RobotEntity>>
 
+    @Query("SELECT * FROM robots WHERE id = :id")
+    suspend fun obtener(id: String): RobotEntity?
+
     @Query("DELETE FROM robots")
     suspend fun eliminarTodos()
 

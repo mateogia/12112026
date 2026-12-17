@@ -8,16 +8,20 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import ar.edu.dai.robotmonitor.data.OperatorRepository
 import ar.edu.dai.robotmonitor.data.ResultadoConsulta
 import ar.edu.dai.robotmonitor.data.RobotRepository
+import ar.edu.dai.robotmonitor.domain.EstadoSolicitud
 import ar.edu.dai.robotmonitor.domain.Flota
+import ar.edu.dai.robotmonitor.domain.Robot
+import ar.edu.dai.robotmonitor.domain.motivoBloqueo
 import ar.edu.dai.robotmonitor.local.RobotDatabase
 import ar.edu.dai.robotmonitor.mock.MockSettings
 import ar.edu.dai.robotmonitor.remote.ApiClient
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,7 +34,17 @@ class RobotViewModel(
     private data class Consulta(val cargando: Boolean = false, val error: String? = null)
 
     private val consulta = MutableStateFlow(Consulta())
-    private val resultado = MutableStateFlow("Sin solicitudes")
+
+    // Última solicitud por robot. Solo en memoria: al morir el proceso se pierde y no se reenvía.
+    private val solicitudes = MutableStateFlow<Map<String, EstadoSolicitud>>(emptyMap())
+
+    // Avisa cada segundo para que la antigüedad y el botón se actualicen solos.
+    private val reloj = flow {
+        while (true) {
+            emit(Unit)
+            delay(1_000)
+        }
+    }
 
     // Vive en el ViewModel: por eso se conserva al rotar.
     private val _filtro = MutableStateFlow(Filtro())
@@ -40,17 +54,17 @@ class RobotViewModel(
     val operador: StateFlow<OperadorUiState> = _operador.asStateFlow()
 
     val uiState: StateFlow<RobotsUiState> = combine(
-        robotRepository.observarFlota(), consulta, filtro, resultado
-    ) { flota, consulta, filtro, resultado ->
+        robotRepository.observarFlota(), consulta, filtro, solicitudes, reloj
+    ) { flota, consulta, filtro, solicitudes, _ ->
+        val ahora = System.currentTimeMillis()
         RobotsUiState(
             flota = estadoFlota(flota, consulta),
             robots = flota.robots.filter {
                 (!filtro.soloCriticos || it.esCritico) &&
                     (it.name.contains(filtro.busqueda, ignoreCase = true) ||
                         it.id.contains(filtro.busqueda, ignoreCase = true))
-            },
-            actualizando = consulta.cargando,
-            resultado = resultado
+            }.map { robotUi(it, solicitudes[it.id], ahora) },
+            actualizando = consulta.cargando
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RobotsUiState())
 
@@ -82,17 +96,21 @@ class RobotViewModel(
     }
 
     fun solicitar(id: String) {
+        // Se marca EnCurso antes de lanzar la corrutina: un segundo toque ya la encuentra.
+        if (solicitudes.value[id] == EstadoSolicitud.EnCurso) return
+        solicitudes.update { it + (id to EstadoSolicitud.EnCurso) }
         viewModelScope.launch {
-            resultado.value = "Enviando solicitud..."
-            resultado.value = try {
-                if (robotRepository.solicitarOperacion(id)) "Operación completada" else "Solicitud rechazada"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "Solicitud rechazada"
-            }
+            val respuesta = robotRepository.solicitarOperacion(id)
+            solicitudes.update { it + (id to respuesta) }
         }
     }
+
+    private fun robotUi(robot: Robot, solicitud: EstadoSolicitud?, ahora: Long) = RobotUi(
+        robot = robot,
+        antiguedadSegundos = ((ahora - robot.updatedAt) / 1000L).coerceAtLeast(0),
+        motivoBloqueo = motivoBloqueo(robot, solicitud == EstadoSolicitud.EnCurso, ahora),
+        solicitud = solicitud
+    )
 
     private fun estadoFlota(flota: Flota, consulta: Consulta): EstadoFlota = when {
         flota.robots.isNotEmpty() -> EstadoFlota.ConDatos(consulta.error)

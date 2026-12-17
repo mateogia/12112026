@@ -1,7 +1,9 @@
 package ar.edu.dai.robotmonitor.data
 
+import ar.edu.dai.robotmonitor.domain.EstadoSolicitud
 import ar.edu.dai.robotmonitor.domain.Flota
 import ar.edu.dai.robotmonitor.domain.Robot
+import ar.edu.dai.robotmonitor.domain.motivoBloqueo
 import ar.edu.dai.robotmonitor.local.RobotDao
 import ar.edu.dai.robotmonitor.local.RobotEntity
 import ar.edu.dai.robotmonitor.remote.RobotApi
@@ -42,7 +44,21 @@ class RobotRepository(private val api: RobotApi, private val dao: RobotDao) {
         ResultadoConsulta.Error("No se pudo procesar la respuesta")
     }
 
-    suspend fun solicitarOperacion(id: String): Boolean = api.solicitarOperacion(id).accepted
+    /** Vuelve a validar con el dato actual de Room: no alcanza con que el botón esté habilitado. */
+    suspend fun solicitarOperacion(id: String): EstadoSolicitud = try {
+        val robot = dao.obtener(id)?.aDominio()
+        val motivo = if (robot == null) "el robot ya no está en la flota"
+        else motivoBloqueo(robot, solicitudEnCurso = false, ahora = System.currentTimeMillis())
+        when {
+            motivo != null -> EstadoSolicitud.NoEnviada(motivo)
+            api.solicitarOperacion(id).accepted -> EstadoSolicitud.Aceptada
+            else -> EstadoSolicitud.Rechazada
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        EstadoSolicitud.Desconocida
+    }
 }
 
 private fun RobotDto.aEntity() = RobotEntity(id, name, sector, battery, status, updatedAt)
